@@ -1,0 +1,131 @@
+import os
+import random
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import (
+    ApplicationBuilder, CommandHandler, CallbackQueryHandler,
+    ContextTypes
+)
+
+TOKEN = os.getenv("") or "8406001727:AAFO2mxoWZohGTkN6UCtNX5o2msXFjRDrY0"  # токен от BotFather
+
+# Состояния игры
+players = {}   # {user_id: username}
+game_active = False
+registration_open = False
+
+# Роли
+ROLES = [
+    "🕵️‍♂️ Мафия",
+    "💼 Дон",
+    "💣 Самоубийца",
+    "👮 Комиссар",
+    "🧑‍🦲 Бомж-Муртаза",
+    "💉 Доктор",
+    "💋 Любовница",
+    "🙂 Мирный житель",
+    "🧞 Джин",
+    "🐺 Оборотень",
+    "📢 Заявщик (Салман)"
+]
+
+# ---------------- Команды ---------------- #
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    keyboard = [
+        [InlineKeyboardButton("▶ Присоединиться", callback_data="join")],
+        [InlineKeyboardButton("💬 Войти в чат", url="https://t.me/твоя_ссылка_на_чат")]
+    ]
+    reply_markup = InlineKeyboardMarkup(keyboard)
+    await update.message.reply_text(
+        "👋 Добро пожаловать в *бота Салмана*!\n\n"
+        "Здесь рады всем игрокам 🎲\n"
+        "Нажми кнопку, чтобы присоединиться.",
+        reply_markup=reply_markup,
+        parse_mode="Markdown"
+    )
+
+
+async def game(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    global registration_open, game_active, players
+    if game_active:
+        await update.message.reply_text("🚫 Игра уже идёт!")
+        return
+    players = {}
+    registration_open = True
+    game_active = True
+    await update.message.reply_text(
+        "📝 Регистрация на игру открыта!\n"
+        "Жмите /excited чтобы закрыть регистрацию вручную."
+    )
+
+
+async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    global registration_open, game_active, players
+    registration_open = False
+    game_active = False
+    players = {}
+    await update.message.reply_text("⛔ Игра остановлена.")
+
+
+async def excited(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    global registration_open
+    if not registration_open:
+        await update.message.reply_text("🚫 Регистрация уже закрыта.")
+        return
+    registration_open = False
+    await update.message.reply_text("✅ Регистрация закрыта, раздаём роли...")
+
+    if len(players) < 2:
+        await update.message.reply_text("Недостаточно игроков для игры ❌")
+        return
+
+    assigned_roles = random.sample(ROLES, k=len(players))
+    for (uid, username), role in zip(players.items(), assigned_roles):
+        try:
+            await context.bot.send_message(uid, f"🎭 Твоя роль: *{role}*", parse_mode="Markdown")
+        except:
+            pass
+
+    await update.message.reply_text("🎲 Роли розданы! Игра началась.")
+
+
+async def information(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    roles_text = "\n".join([f"- {r}" for r in ROLES])
+    await update.message.reply_text(f"📖 Доступные роли:\n{roles_text}")
+
+
+# ---------------- Callback кнопки ---------------- #
+
+async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    global players
+    query = update.callback_query
+    await query.answer()
+
+    if query.data == "join":
+        user = query.from_user
+        if not registration_open:
+            await query.edit_message_text("🚫 Регистрация закрыта, попробуй позже.")
+            return
+        if user.id not in players:
+            players[user.id] = user.username or user.first_name
+            await query.edit_message_text(f"✅ {user.first_name}, ты присоединился к игре!")
+        else:
+            await query.edit_message_text("⚠ Ты уже в списке игроков.")
+
+
+# ---------------- Запуск ---------------- #
+
+def main():
+    app = ApplicationBuilder().token(TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("game", game))
+    app.add_handler(CommandHandler("stop", stop))
+    app.add_handler(CommandHandler("excited", excited))
+    app.add_handler(CommandHandler("information", information))
+    app.add_handler(CallbackQueryHandler(button_handler))
+
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
